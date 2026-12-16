@@ -22,7 +22,7 @@ jobs:
         run: python3 packaging/make_icons.py
 
       - name: Build IPK
-        run: sh packaging/build-ipk.sh
+        run: python3 packaging/build_ipk.py
 
       - name: Build manifest
         run: python3 packaging/make_manifest.py dist/*.ipk > dist/manifest.json
@@ -36,3 +36,13 @@ jobs:
           IPK="dist/${ID}_${VERSION}_all.ipk"
           gh release upload ${{ github.event.release.tag_name }} "$IPK" --clobber
           gh release upload ${{ github.event.release.tag_name }} dist/manifest.json --name "${ID}.manifest.json" --clobber
+
+      - name: Notify homebrew catalog
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_REPO_TOKEN || github.token }}
+        run: |
+          gh api repos/imclanker/webos-apps/dispatches \
+            -f event_type=app-released \
+            -f 'client_payload[repo]=${{ github.repository }}' \
+            2>/dev/null || echo "Catalog will auto-update on next scheduled run (within 5 min)"
