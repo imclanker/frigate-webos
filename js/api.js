@@ -1,0 +1,178 @@
+window.FW = window.FW || {};
+
+FW.FrigateClient = (function () {
+  function normalizeServer(url) {
+    if (!url) return '';
+    url = String(url).trim();
+    if (url && url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0) {
+      url = 'http://' + url;
+    }
+    return url.replace(/\/+$/, '');
+  }
+
+  function FrigateClient(session) {
+    this.session = session || {};
+    this.server = normalizeServer(this.session.server);
+    this._refreshing = null;
+  }
+
+  FrigateClient.prototype.isConfigured = function () {
+    return !!this.server && !!(this.session.apiKey || this.session.accessToken || this.session.user);
+  };
+
+  FrigateClient.prototype._authHeader = function () {
+    if (this.session.apiKey) return 'Bearer ' + this.session.apiKey;
+    if (this.session.accessToken) return 'Bearer ' + this.session.accessToken;
+    return null;
+  };
+
+  FrigateClient.prototype._tokenExpired = function () {
+    return this.session.tokenExpiry && Date.now() > this.session.tokenExpiry - 30000;
+  };
+
+  FrigateClient.prototype.refresh = function () {
+    var self = this;
+    if (!self.session.refreshToken) return Promise.reject(new Error('No refresh token'));
+    if (self._refreshing) return self._refreshing;
+    self._refreshing = fetch(self.server + '/api/refresh', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: self.session.refreshToken })
+    }).then(function (res) {
+      if (!res.ok) throw new Error('Refresh failed (' + res.status + ')');
+      return res.json();
+    }).then(function (data) {
+      self.session.accessToken = data.access_token;
+      if (data.refresh_token) self.session.refreshToken = data.refresh_token;
+      self.session.tokenExpiry = Date.now() + (data.expires_in ? data.expires_in * 1000 : 3600 * 1000);
+      FW.storage.saveSession(self.session);
+      return self.session;
+    }).finally(function () {
+      self._refreshing = null;
+    });
+    return self._refreshing;
+  };
+
+  FrigateClient.prototype.login = function (user, password) {
+    var self = this;
+    return fetch(self.server + '/api/login', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user: user, password: password })
+    }).then(function (res) {
+      if (!res.ok) throw new Error('Login failed (' + res.status + ')');
+      return res.json();
+    }).then(function (data) {
+      self.session.user = user;
+      self.session.apiKey = null;
+      self.session.accessToken = data.access_token;
+      self.session.refreshToken = data.refresh_token;
+      self.session.tokenExpiry = Date.now() + (data.expires_in ? data.expires_in * 1000 : 3600 * 1000);
+      FW.storage.saveSession(self.session);
+      return self.session;
+    });
+  };
+
+  FrigateClient.prototype.req = function (path, opts) {
+    var self = this;
+    opts = opts || {};
+    function doFetch() {
+      var headers = opts.headers || {};
+      var auth = self._authHeader();
+      if (auth) headers['Authorization'] = auth;
+      if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+      return fetch(self.server + path, {
+        method: opts.method || 'GET',
+        headers: headers,
+        credentials: 'include',
+        body: opts.body || null
+      });
+    }
+    return doFetch().then(function (res) {
+      if (res.status === 401 && self.session.refreshToken && !opts._retried) {
+        return self.refresh().then(function () {
+          opts._retried = true;
+          return doFetch();
+        }).then(function (res2) {
+          if (!res2.ok) throw new Error('Request failed (' + res2.status + ')');
+          return res2;
+        });
+      }
+      if (!res.ok) throw new Error('Request failed (' + res.status + ')');
+      return res;
+    });
+  };
+
+  FrigateClient.prototype.json = function (path, opts) {
+    return this.req(path, opts).then(function (res) { return res.json(); });
+  };
+
+  FrigateClient.prototype.fetchBlobUrl = function (path) {
+    var self = this;
+    return self.req(path).then(function (res) { return res.blob(); }).then(function (blob) {
+      return URL.createObjectURL(blob);
+    });
+  };
+
+  // ---- endpoints ----
+  FrigateClient.prototype.version = function () { return this.json('/api/version'); };
+  FrigateClient.prototype.config = function () { return this.json('/api/config'); };
+  FrigateClient.prototype.cameras = function () {
+    var self = this;
+    return self.json('/api/cameras').catch(function () {
+      return self.config().then(function (cfg) {
+        var out = {};
+        Object.keys(cfg.cameras || {}).forEach(function (name) { out[name] = cfg.cameras[name]; });
+        return out;
+      });
+    });
+  };
+
+  FrigateClient.prototype.events = function (params) {
+    var qs = [];
+    params = params || {};
+    Object.keys(params).forEach(function (k) {
+      if (params[k] !== undefined && params[k] !== null && params[k] !== '') {
+        qs.push(encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
+      }
+    });
+    return this.json('/api/events' + (qs.length ? '?' + qs.join('&') : ''));
+  };
+
+  FrigateClient.prototype.eventSnapshotUrl = function (id) {
+    return this.server + '/api/events/' + id + '/snapshot.jpg';
+  };
+  FrigateClient.prototype.eventClipUrl = function (id) {
+    return this.server + '/api/events/' + id + '/clip.mp4';
+  };
+
+  FrigateClient.prototype.recordingsSummaryAll = function () {
+    return this.json('/api/recordings/summary');
+  };
+  FrigateClient.prototype.recordingsSummary = function (camera) {
+    return this.json('/api/' + encodeURIComponent(camera) + '/recordings/summary');
+  };
+  FrigateClient.prototype.recordingsRange = function (camera, after, end) {
+    return this.json('/api/' + encodeURIComponent(camera) + '/recordings?after=' + after + '&end=' + end);
+  };
+
+  // HLS VOD playlists (append nothing; server returns playlist, we append /master.m3u8)
+  FrigateClient.prototype.vodHourUrl = function (camera, yearMonth, day, hour) {
+    return this.server + '/api/vod/' + encodeURIComponent(yearMonth) + '/' + day + '/' + hour + '/' + encodeURIComponent(camera) + '/master.m3u8';
+  };
+  FrigateClient.prototype.vodRangeUrl = function (camera, startTs, endTs) {
+    return this.server + '/api/vod/' + encodeURIComponent(camera) + '/start/' + startTs + '/end/' + endTs + '/master.m3u8';
+  };
+
+  FrigateClient.prototype.mjpegUrl = function (camera) {
+    return this.server + '/api/' + encodeURIComponent(camera) + '/mjpeg';
+  };
+  FrigateClient.prototype.latestSnapshotUrl = function (camera) {
+    return this.server + '/api/' + encodeURIComponent(camera) + '/latest.jpg';
+  };
+
+  FW.normalizeServer = normalizeServer;
+  return FrigateClient;
+})();

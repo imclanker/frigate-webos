@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Generate icons
+        run: python3 packaging/make_icons.py
+
+      - name: Build IPK
+        run: sh packaging/build-ipk.sh
+
+      - name: Build manifest
+        run: python3 packaging/make_manifest.py dist/*.ipk > dist/manifest.json
+
+      - name: Attach assets to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(python3 -c "import json;print(json.load(open('appinfo.json'))['id'])")
+          VERSION=$(python3 -c "import json;print(json.load(open('appinfo.json'))['version'])")
+          IPK="dist/${ID}_${VERSION}_all.ipk"
+          gh release upload ${{ github.event.release.tag_name }} "$IPK" --clobber
+          gh release upload ${{ github.event.release.tag_name }} dist/manifest.json --name "${ID}.manifest.json" --clobber
