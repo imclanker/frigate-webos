@@ -32,25 +32,32 @@ FW.FrigateClient = (function () {
 
   FrigateClient.prototype.refresh = function () {
     var self = this;
-    if (!self.session.refreshToken) return Promise.reject(new Error('No refresh token'));
+    if (!self.session.refreshToken && !self.session.accessToken) return Promise.reject(new Error('No session'));
     if (self._refreshing) return self._refreshing;
-    self._refreshing = fetch(self.server + '/api/refresh', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: self.session.refreshToken })
-    }).then(function (res) {
-      if (!res.ok) {
-        return res.text().then(function (t) {
-          throw new Error('Refresh failed: HTTP ' + res.status + (t ? ' — ' + t.slice(0, 120) : ' (empty body)'));
+    // Per Frigate docs, visiting GET /api/auth refreshes the JWT cookie
+    // automatically; legacy fallback is POST /api/refresh with the refresh token.
+    self._refreshing = fetch(self.server + '/api/auth', { credentials: 'include' }).then(function (res) {
+      if (res.ok) return res;
+      if (self.session.refreshToken) {
+        return fetch(self.server + '/api/refresh', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: self.session.refreshToken })
+        }).then(function (res2) {
+          if (!res2.ok) throw new Error('Refresh failed: HTTP ' + res2.status);
+          return readJson(res2).then(function (data) {
+            if (data && data.access_token) {
+              self.session.accessToken = data.access_token;
+              if (data.refresh_token) self.session.refreshToken = data.refresh_token;
+            }
+            return null;
+          });
         });
       }
-      return readJson(res);
-    }).then(function (data) {
-      if (!data.access_token) throw new Error('Refresh response contained no access token');
-      self.session.accessToken = data.access_token;
-      if (data.refresh_token) self.session.refreshToken = data.refresh_token;
-      self.session.tokenExpiry = Date.now() + (data.expires_in ? data.expires_in * 1000 : 3600 * 1000);
+      throw new Error('Refresh failed: HTTP ' + res.status);
+    }).then(function () {
+      self.session.tokenExpiry = Date.now() + 24 * 3600 * 1000;
       FW.storage.saveSession(self.session);
       return self.session;
     }).finally(function () {
@@ -72,6 +79,11 @@ FW.FrigateClient = (function () {
 
   FrigateClient.prototype.login = function (user, password) {
     var self = this;
+    // Per Frigate docs (docs.frigate.video/configuration/authentication):
+    // POST /api/login with {user, password} returns HTTP 200 with an EMPTY body
+    // and delivers the JWT in a Set-Cookie header (frigate_token, HttpOnly).
+    // The same JWT may also be used as a Bearer token; older versions return
+    // {access_token, refresh_token} in the JSON body instead.
     return fetch(self.server + '/api/login', {
       method: 'POST',
       credentials: 'include',
@@ -84,16 +96,20 @@ FW.FrigateClient = (function () {
           throw new Error('Login failed: HTTP ' + res.status + ' — ' + snippet);
         });
       }
-      return readJson(res);
-    }).then(function (data) {
-      if (!data.access_token) throw new Error('Login response contained no access token');
-      self.session.user = user;
-      self.session.apiKey = null;
-      self.session.accessToken = data.access_token;
-      self.session.refreshToken = data.refresh_token;
-      self.session.tokenExpiry = Date.now() + (data.expires_in ? data.expires_in * 1000 : 3600 * 1000);
-      FW.storage.saveSession(self.session);
-      return self.session;
+      var setCookie = '';
+      try { setCookie = res.headers.get('set-cookie') || ''; } catch (e) { /* forbidden header */ }
+      var cookieMatch = /frigate_token=([^;]+)/.exec(setCookie);
+      return res.text().then(function (text) {
+        var data = null;
+        if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+        self.session.user = user;
+        self.session.apiKey = null;
+        self.session.accessToken = (data && data.access_token) || (cookieMatch ? cookieMatch[1] : null);
+        self.session.refreshToken = (data && data.refresh_token) || null;
+        self.session.tokenExpiry = Date.now() + ((data && data.expires_in) ? data.expires_in * 1000 : 24 * 3600 * 1000);
+        FW.storage.saveSession(self.session);
+        return self.session;
+      });
     });
   };
 
