@@ -226,7 +226,16 @@ FW.FrigateClient = (function () {
   };
 
   // ---- endpoints ----
-  FrigateClient.prototype.version = function () { return this.json('/api/version'); };
+  FrigateClient.prototype.version = function () {
+    var self = this;
+    // /api/version normally returns {"version": "x.y.z"} JSON, but some builds
+    // (or proxies) return the bare version string as plain text — accept both.
+    return this.req('/api/version').then(function (res) {
+      return res.text().then(function (t) {
+        try { return JSON.parse(t); } catch (e) { return { version: (t || '').trim() }; }
+      });
+    });
+  };
   FrigateClient.prototype.config = function () { return this.json('/api/config'); };
   FrigateClient.prototype.cameras = function () {
     var self = this;
