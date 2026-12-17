@@ -29,6 +29,7 @@ def main():
         "rootRequired": False,
         "ipkUrl": os.path.basename(ipk_path),
         "ipkHash": {"sha256": digest},
+        "ipkSize": os.path.getsize(ipk_path),
     }
     json.dump(manifest, sys.stdout, indent=2)
     sys.stdout.write("\n")

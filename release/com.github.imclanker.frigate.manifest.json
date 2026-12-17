@@ -10,5 +10,6 @@
   "ipkUrl": "com.github.imclanker.frigate_1.0.4_all.ipk",
   "ipkHash": {
     "sha256": "455cc8c354481d5bde3a55cdaa3bdeb231fb10e4a94f152e6124e7d8489e013e"
-  }
+  },
+  "ipkSize": 16278
 }
