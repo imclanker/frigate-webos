@@ -141,11 +141,18 @@ select option { background: var(--bg-panel); color: var(--text); }
   min-height: 220px;
 }
 .cam-tile.focused { box-shadow: var(--focus-ring); border-color: var(--accent); }
-.cam-tile canvas, .cam-tile img.stream {
+.cam-tile canvas, .cam-tile img.stream, .cam-tile video.cam-video {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+  background: #000;
+}
+
+.single-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   background: #000;
 }
 .cam-tile .cam-name {

@@ -27,8 +27,9 @@ remote. No root required — install it through the
 
 Built against the current Frigate HTTP API (`/api/...`): `/api/login` +
 `/api/refresh` token auth (Frigate 0.14+), `/api/events`, `/api/vod` HLS,
-`/api/<camera>/recordings/summary` and `/api/<camera>/mjpeg`. On webOS 5.0+
-(Chromium 68+, ES2017) and newer.
+`/api/<camera>/recordings/summary` and `/api/mjpeg/<camera>` for live MJPEG, or WebRTC live via
+`POST /api/go2rtc/webrtc?src=<camera>` (SDP, Bearer-capable) — the app has a WebRTC/MJPEG toggle on the
+live screen, with automatic MJPEG fallback. On webOS 5.0+ (Chromium 68+, ES2017) and newer.
 
 ## Running from source
 
