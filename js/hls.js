@@ -19,7 +19,9 @@ FW.HlsPlayer = (function () {
   }
 
   HlsPlayer.supported = function () {
-    return typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/mp2t');
+    if (typeof MediaSource === 'undefined') return false;
+    return MediaSource.isTypeSupported('video/mp2t') ||
+      MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"');
   };
 
   HlsPlayer.prototype._fetchText = function (url) {
@@ -70,16 +72,30 @@ FW.HlsPlayer = (function () {
         playlistUrl = self._resolveUrl(self.url, best || lines[lines.length - 1]);
       }
       self._playlistUrl = playlistUrl;
-      self.mediaSource = new MediaSource();
-      self.video.src = URL.createObjectURL(self.mediaSource);
-      return new Promise(function (resolve, reject) {
-        self.mediaSource.addEventListener('sourceopen', function () {
-          self.sourceBuffer = self.mediaSource.addSourceBuffer('video/mp2t');
-          self.sourceBuffer.addEventListener('updateend', function () { self._onUpdateEnd(); });
-          resolve();
-          self._loadPlaylist();
+      // fetch the media playlist once to detect fMP4 (EXT-X-MAP) vs MPEG-TS
+      return self._fetchText(playlistUrl).then(function (mediaText) {
+        var mapUri = null;
+        var mlines = mediaText.split('\n');
+        for (var i = 0; i < mlines.length; i++) {
+          if (mlines[i].indexOf('#EXT-X-MAP:') === 0) {
+            var mm = mlines[i].match(/URI="([^"]+)"/);
+            if (mm) mapUri = self._resolveUrl(playlistUrl, mm[1]);
+          }
+        }
+        self._mapUrl = mapUri;
+        var mime = mapUri ? 'video/mp4; codecs="avc1.640028,mp4a.40.2"' : 'video/mp2t';
+        if (!MediaSource.isTypeSupported(mime)) mime = 'video/mp2t';
+        self.mediaSource = new MediaSource();
+        self.video.src = URL.createObjectURL(self.mediaSource);
+        return new Promise(function (resolve, reject) {
+          self.mediaSource.addEventListener('sourceopen', function () {
+            self.sourceBuffer = self.mediaSource.addSourceBuffer(mime);
+            self.sourceBuffer.addEventListener('updateend', function () { self._onUpdateEnd(); });
+            resolve();
+            self._loadPlaylist();
+          });
+          self.mediaSource.addEventListener('sourceended', function () { self.ended = true; });
         });
-        self.mediaSource.addEventListener('sourceended', function () { self.ended = true; });
       });
     }).catch(function (err) {
       if (self.onError) self.onError(err);
@@ -97,6 +113,7 @@ FW.HlsPlayer = (function () {
       var lines = text.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
       var segs = [];
       var duration = 0;
+      if (self._mapUrl) segs.push({ url: self._mapUrl, duration: 0, map: true });
       for (var i = 0; i < lines.length; i++) {
         var l = lines[i];
         if (l.indexOf('#EXTINF:') === 0) {

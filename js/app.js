@@ -530,7 +530,7 @@ FW.app = (function () {
     render(
       '<div class="player-wrap">' +
         '<div class="player-stage">' +
-          '<video id="ev-video" class="focusable" controls="false" playsinline></video>' +
+          '<video id="ev-video" class="focusable" controls="false" playsinline muted></video>' +
           '<img id="ev-snap" class="snap hidden" alt="">' +
           '<div class="player-overlay">' +
             '<div class="player-title">' + esc(ev.data && ev.data.label || 'event') + ' · ' + esc(ev.camera) + ' · ' + fmtTime(ev.start_time) + '</div>' +
@@ -583,11 +583,18 @@ FW.app = (function () {
       }
     });
 
+    video.addEventListener('error', function () { showSnap(); });
     if (ev.has_clip) {
       state.client.fetchBlobUrl('/api/events/' + ev.id + '/clip.mp4').then(function (url) {
         video.src = url;
         video.play().catch(function () {});
-      }).catch(function () { showSnap(); });
+      }).catch(function () {
+        // clip.mp4 unavailable (e.g. not rendered yet): try the preview, then snapshot
+        state.client.fetchBlobUrl('/api/events/' + ev.id + '/preview.mp4').then(function (url) {
+          video.src = url;
+          video.play().catch(function () {});
+        }).catch(function () { showSnap(); });
+      });
     } else {
       showSnap();
     }
@@ -692,6 +699,7 @@ FW.app = (function () {
     );
 
     var video = appEl.querySelector('#rec-video');
+    video.muted = true;
     var playBtn = appEl.querySelector('#rec-play');
     var seek = appEl.querySelector('#rec-seek');
     var fill = appEl.querySelector('#rec-fill');
