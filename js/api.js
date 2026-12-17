@@ -82,34 +82,53 @@ FW.FrigateClient = (function () {
     // Per Frigate docs (docs.frigate.video/configuration/authentication):
     // POST /api/login with {user, password} returns HTTP 200 with an EMPTY body
     // and delivers the JWT in a Set-Cookie header (frigate_token, HttpOnly).
-    // The same JWT may also be used as a Bearer token; older versions return
-    // {access_token, refresh_token} in the JSON body instead.
-    return fetch(self.server + '/api/login', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user: user, password: password })
-    }).then(function (res) {
-      if (!res.ok) {
-        return res.text().then(function (t) {
-          var snippet = t ? t.slice(0, 120).replace(/\s+/g, ' ') : '(empty body)';
-          throw new Error('Login failed: HTTP ' + res.status + ' — ' + snippet);
+    // The JWT may also be used as a Bearer token; older versions return
+    // {access_token, refresh_token} in the JSON body. Note: Set-Cookie is a
+    // forbidden header in WebKit, so packaged webOS apps often cannot read it
+    // and have limited cookie support — a Bearer token is the reliable path.
+    function attempt(path) {
+      return fetch(self.server + path, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: user, password: password })
+      }).then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (t) {
+            var snippet = t ? t.slice(0, 120).replace(/\s+/g, ' ') : '(empty body)';
+            throw new Error('Login ' + path + ' failed: HTTP ' + res.status + ' — ' + snippet);
+          });
+        }
+        var cookies = [];
+        try {
+          if (res.headers.getSetCookie) cookies = res.headers.getSetCookie();
+          else {
+            var sc = res.headers.get('set-cookie');
+            if (sc) cookies = [sc];
+          }
+        } catch (e) { /* forbidden header */ }
+        var token = null;
+        for (var i = 0; i < cookies.length; i++) {
+          var m = /frigate_token=([^;]+)/.exec(cookies[i]);
+          if (m) token = m[1];
+        }
+        return res.text().then(function (text) {
+          var data = null;
+          if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+          if (!token && data && data.access_token) token = data.access_token;
+          self.session.user = user;
+          self.session.apiKey = null;
+          self.session.accessToken = token || null;
+          self.session.refreshToken = (data && data.refresh_token) || null;
+          self.session.tokenExpiry = Date.now() + 24 * 3600 * 1000;
+          FW.storage.saveSession(self.session);
+          return self.session;
         });
-      }
-      var setCookie = '';
-      try { setCookie = res.headers.get('set-cookie') || ''; } catch (e) { /* forbidden header */ }
-      var cookieMatch = /frigate_token=([^;]+)/.exec(setCookie);
-      return res.text().then(function (text) {
-        var data = null;
-        if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
-        self.session.user = user;
-        self.session.apiKey = null;
-        self.session.accessToken = (data && data.access_token) || (cookieMatch ? cookieMatch[1] : null);
-        self.session.refreshToken = (data && data.refresh_token) || null;
-        self.session.tokenExpiry = Date.now() + ((data && data.expires_in) ? data.expires_in * 1000 : 24 * 3600 * 1000);
-        FW.storage.saveSession(self.session);
-        return self.session;
       });
+    }
+    return attempt('/api/login').catch(function (e) {
+      if (/404/.test(e.message)) return attempt('/login');
+      throw e;
     });
   };
 

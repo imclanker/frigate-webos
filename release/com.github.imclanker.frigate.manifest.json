@@ -1,15 +1,15 @@
 {
   "id": "com.github.imclanker.frigate",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "web",
   "title": "Frigate",
   "appDescription": "Frigate NVR client for LG webOS TVs: live camera views, event history and recordings playback.",
   "iconUri": "https://raw.githubusercontent.com/imclanker/frigate-webos/main/assets/icon130.png",
   "sourceUrl": "https://github.com/imclanker/frigate-webos",
   "rootRequired": false,
-  "ipkUrl": "com.github.imclanker.frigate_1.0.5_all.ipk",
+  "ipkUrl": "com.github.imclanker.frigate_1.0.6_all.ipk",
   "ipkHash": {
-    "sha256": "d90244feed8c803ac2d54ea6ce25c595288075a03009e7a86c773af3c4e4b3d0"
+    "sha256": "83175a518c24402745af3f4571341cc69a1973d791baf5d62aae56bb016e3548"
   },
-  "ipkSize": 16678
+  "ipkSize": 17012
 }

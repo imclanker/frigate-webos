@@ -234,18 +234,19 @@ FW.app = (function () {
             '<input id="f-pass" class="focusable" type="password" autocomplete="off">' +
           '</label>' +
         '</div>' +
-        '<label>API key (optional, used instead of username/password)' +
+        '<label>API key / Bearer JWT (optional, used instead of username/password)' +
           '<input id="f-apikey" class="focusable" type="password" autocomplete="off" value="' + esc(s.apiKey || '') + '">' +
         '</label>' +
         '<button id="f-connect" class="btn primary focusable">Connect</button>' +
         '<div id="f-status" class="login-status"></div>' +
-        '<div class="login-hint">Credentials are stored on this TV only (localStorage) and the session is ' +
-          'refreshed automatically, so you stay signed in between launches. Use an API key from ' +
-          'Frigate Settings &gt; API Keys for a long-lived login.<br>' +
-          'Server URL: use the Frigate web UI address, e.g. <b>http://&lt;frigate-ip&gt;:5000</b> ' +
-          'or, behind a proxy on 443, <b>https://frigate.example.com</b> (a bare hostname tries ' +
-          'https/443 first, then http://host:5000). HTTPS with a self-signed certificate will not ' +
-          'work from the TV. The path must be the Frigate root — do not append /api.</div>' +
+        '<div class="login-hint">Sign in with Frigate username/password (POST /api/login, cookie session), or paste a ' +
+          'Bearer JWT directly. Packaged webOS apps have limited cookie support, so if you get a 401: in a desktop ' +
+          'browser open Frigate → DevTools → Application → Cookies → copy the <b>frigate_token</b> value and paste it ' +
+          'into the Bearer field above.<br>' +
+          'Server URL: use the Frigate web UI address — behind a reverse proxy that is the proxy URL, ' +
+          '<b>https://frigate.example.com</b> (proxies should forward to Frigate port <b>8971</b>, the authenticated ' +
+          'port; 5000 is the internal unauthenticated port). A bare hostname tries https/443 first, then ' +
+          'http://host:5000. HTTPS with a self-signed certificate will not work from the TV. Do not append /api.</div>' +
       '</div></div>'
     );
 
@@ -256,7 +257,7 @@ FW.app = (function () {
       var pass = appEl.querySelector('#f-pass').value;
       var apiKey = appEl.querySelector('#f-apikey').value.trim();
       if (!rawServer) { status.className = 'login-status error'; status.textContent = 'Enter the Frigate server URL.'; return; }
-      if (!apiKey && (!user || !pass)) { status.className = 'login-status error'; status.textContent = 'Enter username/password or an API key.'; return; }
+      if (!apiKey && (!user || !pass)) { status.className = 'login-status error'; status.textContent = 'Enter username/password or a Bearer token.'; return; }
       status.className = 'login-status';
       status.textContent = 'Connecting…';
       connectWithCandidates(candidateServers(rawServer), user, pass, apiKey)
@@ -269,7 +270,12 @@ FW.app = (function () {
           loadCameras().then(function () { location.hash = '#/live'; });
         }).catch(function (err) {
           status.className = 'login-status error';
-          status.textContent = 'Connection failed: ' + (err && err.message ? err.message : err);
+          var msg = err && err.message ? err.message : String(err);
+          if (/401/.test(msg)) {
+            msg += ' — The login succeeded but the session cookie was rejected (packaged webOS apps have limited cookie support and cannot read Set-Cookie). ' +
+              'Paste the JWT as a Bearer token instead: in a desktop browser open Frigate, DevTools → Application → Cookies → copy the frigate_token value into the "API key / Bearer token" field.';
+          }
+          status.textContent = 'Connection failed: ' + msg;
         });
     });
   }
