@@ -286,8 +286,8 @@ FW.FrigateClient = (function () {
 
   // Current Frigate serves the MJPEG feed at GET /api/<camera_name> (with
   // ?fps=&height= params) — the /api/mjpeg/<camera> path 404s on 0.14+.
-  FrigateClient.prototype.mjpegUrl = function (camera) {
-    return this.server + '/api/' + encodeURIComponent(camera) + '?fps=10&height=720';
+  FrigateClient.prototype.mjpegUrl = function (camera, fps) {
+    return this.server + '/api/' + encodeURIComponent(camera) + '?fps=' + (fps || 10) + '&height=720';
   };
 
   // go2rtc stream names (usually equal to camera names, but user-configurable)

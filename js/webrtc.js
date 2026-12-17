@@ -11,6 +11,8 @@ FW.WebrtcPlayer = (function () {
     this.streamName = streamName;
     this.pc = null;
     this.onStatus = null;
+    this._timer = null;
+    this._reject = null;
   }
 
   WebrtcPlayer.supported = function () {
@@ -25,15 +27,27 @@ FW.WebrtcPlayer = (function () {
     pc.addTransceiver('video', { direction: 'recvonly' });
     try { pc.addTransceiver('audio', { direction: 'recvonly' }); } catch (e) { /* video-only stream */ }
     pc.ontrack = function (e) {
+      if (self._timer) { clearTimeout(self._timer); self._timer = null; }
       self.video.srcObject = e.streams[0];
       var p = self.video.play();
       if (p && p.catch) p.catch(function () {});
       if (self.onStatus) self.onStatus('live', '');
     };
+    // Reject if the peer connection does not come up quickly (e.g. ICE
+    // candidates unreachable through a proxy) so the caller can fall back.
+    self._timer = setTimeout(function () {
+      self._timer = null;
+      var r = self._reject;
+      self.stop();
+      if (self.onStatus) self.onStatus('error', 'connect timeout');
+      if (r) r(new Error('WebRTC connect timeout'));
+    }, 8000);
     pc.oniceconnectionstatechange = function () {
-      if (pc.iceConnectionState === 'failed' && self.onStatus) self.onStatus('error', 'ICE connection failed');
+      if ((pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') && self.onStatus) {
+        self.onStatus('error', 'ICE ' + pc.iceConnectionState);
+      }
     };
-    return pc.createOffer().then(function (offer) {
+    var promise = pc.createOffer().then(function (offer) {
       return pc.setLocalDescription(offer).then(function () { return offer; });
     }).then(function (offer) {
       var path = '/api/go2rtc/webrtc?src=' + encodeURIComponent(self.streamName);
@@ -49,9 +63,14 @@ FW.WebrtcPlayer = (function () {
         });
       });
     });
+    return new Promise(function (resolve, reject) {
+      self._reject = reject;
+      promise.then(resolve, reject);
+    });
   };
 
   WebrtcPlayer.prototype.stop = function () {
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     if (this.pc) { try { this.pc.close(); } catch (e) {} this.pc = null; }
     if (this.video) this.video.srcObject = null;
   };

@@ -305,7 +305,8 @@ FW.app = (function () {
   }
 
   function liveMode() {
-    return localStorage.getItem('fw_liveMode') || 'webrtc';
+    // MJPEG is the reliable default on TVs; WebRTC is available via the toggle.
+    return localStorage.getItem('fw_liveMode') || 'mjpeg';
   }
 
   function renderLiveGrid() {
@@ -384,7 +385,7 @@ FW.app = (function () {
         // fall back to MJPEG if WebRTC fails on this TV/server
         if (video && video.parentNode) video.parentNode.removeChild(video);
         canvas.style.display = '';
-        var mp = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
+        var mp = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
         mp.onStatus = statusHandler;
         livePlayers[cam] = mp;
         mp.start();
@@ -393,7 +394,7 @@ FW.app = (function () {
       return;
     }
 
-    player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
+    player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
     player.onStatus = statusHandler;
     livePlayers[cam] = player;
     player.start();
@@ -415,7 +416,7 @@ FW.app = (function () {
         };
         img.src = url;
       }).catch(function () {});
-    }, 3000);
+    }, 5000);
     player._snapTimer = snapTimer;
   }
 
@@ -455,11 +456,11 @@ FW.app = (function () {
       }).catch(function () {
         video.style.display = 'none';
         canvas.style.display = '';
-        player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
+        player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
         player.start();
       });
     } else {
-      player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
+      player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
       player.start();
     }
     appEl.querySelector('#back-live').addEventListener('click', function () { location.hash = '#/live'; });
