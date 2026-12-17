@@ -40,9 +40,14 @@ FW.FrigateClient = (function () {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: self.session.refreshToken })
     }).then(function (res) {
-      if (!res.ok) throw new Error('Refresh failed (' + res.status + ')');
-      return res.json();
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          throw new Error('Refresh failed: HTTP ' + res.status + (t ? ' — ' + t.slice(0, 120) : ' (empty body)'));
+        });
+      }
+      return readJson(res);
     }).then(function (data) {
+      if (!data.access_token) throw new Error('Refresh response contained no access token');
       self.session.accessToken = data.access_token;
       if (data.refresh_token) self.session.refreshToken = data.refresh_token;
       self.session.tokenExpiry = Date.now() + (data.expires_in ? data.expires_in * 1000 : 3600 * 1000);
@@ -54,6 +59,17 @@ FW.FrigateClient = (function () {
     return self._refreshing;
   };
 
+  function readJson(res) {
+    return res.text().then(function (text) {
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        var snippet = text ? text.slice(0, 120).replace(/\s+/g, ' ') : '(empty body)';
+        throw new Error('HTTP ' + res.status + ' — non-JSON response: ' + snippet);
+      }
+    });
+  }
+
   FrigateClient.prototype.login = function (user, password) {
     var self = this;
     return fetch(self.server + '/api/login', {
@@ -62,9 +78,15 @@ FW.FrigateClient = (function () {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user: user, password: password })
     }).then(function (res) {
-      if (!res.ok) throw new Error('Login failed (' + res.status + ')');
-      return res.json();
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          var snippet = t ? t.slice(0, 120).replace(/\s+/g, ' ') : '(empty body)';
+          throw new Error('Login failed: HTTP ' + res.status + ' — ' + snippet);
+        });
+      }
+      return readJson(res);
     }).then(function (data) {
+      if (!data.access_token) throw new Error('Login response contained no access token');
       self.session.user = user;
       self.session.apiKey = null;
       self.session.accessToken = data.access_token;
@@ -72,6 +94,17 @@ FW.FrigateClient = (function () {
       self.session.tokenExpiry = Date.now() + (data.expires_in ? data.expires_in * 1000 : 3600 * 1000);
       FW.storage.saveSession(self.session);
       return self.session;
+    });
+  };
+
+  // 'none' if /api/version answers without credentials, 'required' on 401/403
+  FrigateClient.prototype.checkAuth = function () {
+    return fetch(this.server + '/api/version', { credentials: 'include' }).then(function (res) {
+      if (res.ok) return 'none';
+      if (res.status === 401 || res.status === 403) return 'required';
+      return res.text().then(function (t) {
+        throw new Error('HTTP ' + res.status + ' on /api/version' + (t ? ' — ' + t.slice(0, 120) : ' (empty body)'));
+      });
     });
   };
 
@@ -100,13 +133,18 @@ FW.FrigateClient = (function () {
           return res2;
         });
       }
-      if (!res.ok) throw new Error('Request failed (' + res.status + ')');
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          var snippet = t ? t.slice(0, 120).replace(/\s+/g, ' ') : '(empty body)';
+          throw new Error('Request failed: HTTP ' + res.status + ' — ' + snippet);
+        });
+      }
       return res;
     });
   };
 
   FrigateClient.prototype.json = function (path, opts) {
-    return this.req(path, opts).then(function (res) { return res.json(); });
+    return this.req(path, opts).then(readJson);
   };
 
   FrigateClient.prototype.fetchBlobUrl = function (path) {

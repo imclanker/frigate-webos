@@ -205,7 +205,19 @@ FW.app = (function () {
         client.session.accessToken = apiKey;
         p = client.version().then(function () { return client.session; });
       } else {
-        p = client.login(user, pass).then(function () { return client.version().then(function () { return client.session; }); });
+        p = client.login(user, pass).then(function () {
+          return client.version().then(function () { return client.session; });
+        }).catch(function (loginErr) {
+          // Login endpoint missing/failed: maybe the server needs no auth, or uses
+          // cookie-based auth (Frigate 0.16+). Try those before giving up.
+          return client.version().then(function () {
+            return client.session;
+          }).catch(function () {
+            return client.req('/api/auth').then(function () {
+              return client.version().then(function () { return client.session; });
+            }).catch(function () { throw loginErr; });
+          });
+        });
       }
       p.then(function (session) {
         state.client = new FW.FrigateClient(session);
