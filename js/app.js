@@ -166,21 +166,29 @@ FW.app = (function () {
   // scheme/port variants (Frigate's API is usually http://<host>:5000; the TV
   // cannot validate self-signed HTTPS certificates).
   function candidateServers(url) {
-    var out = [url];
+    var out = [];
     var m = /^(https?):\/\/([^\/:]+)(?::(\d+))?/.exec(url);
     if (m) {
       var scheme = m[1], host = m[2], port = m[3];
+      out.push(url);
       if (scheme === 'https') out.push('http://' + host + (port ? ':' + port : ''));
       if (!port) {
         out.push('http://' + host + ':5000');
         if (scheme === 'http') out.push('https://' + host);
       }
+    } else {
+      // bare hostname: infer 443 (https) first, then Frigate's default http port
+      var host2 = url.replace(/\/.*$/, '');
+      out.push('https://' + host2);
+      out.push('http://' + host2 + ':5000');
+      out.push('http://' + host2);
     }
     return out.filter(function (v, i) { return out.indexOf(v) === i; });
   }
 
   function connectWithCandidates(candidates, user, pass, apiKey) {
-    var chain = Promise.reject(new Error('unreachable'));
+    var errors = [];
+    var chain = Promise.reject(new Error('no candidates'));
     candidates.forEach(function (srv) {
       chain = chain.catch(function () {
         var client = new FW.FrigateClient({ server: srv, user: user, apiKey: apiKey || null });
@@ -199,10 +207,15 @@ FW.app = (function () {
               return client.version().then(function () { return client; });
             }).catch(function () { throw loginErr; });
           });
+        }).catch(function (e) {
+          errors.push(FW.normalizeServer(srv) + ' → ' + (e && e.message ? e.message : e));
+          throw e;
         });
       });
     });
-    return chain;
+    return chain.catch(function () {
+      throw new Error('All candidates failed. ' + errors.join(' | '));
+    });
   }
 
   function viewLogin() {
@@ -229,23 +242,24 @@ FW.app = (function () {
         '<div class="login-hint">Credentials are stored on this TV only (localStorage) and the session is ' +
           'refreshed automatically, so you stay signed in between launches. Use an API key from ' +
           'Frigate Settings &gt; API Keys for a long-lived login.<br>' +
-          'Server URL: use the Frigate web UI address, usually <b>http://&lt;frigate-ip&gt;:5000</b>. ' +
-          'The app also tries http/https and port 5000 variants automatically. HTTPS with a ' +
-          'self-signed certificate will not work from the TV.</div>' +
+          'Server URL: use the Frigate web UI address, e.g. <b>http://&lt;frigate-ip&gt;:5000</b> ' +
+          'or, behind a proxy on 443, <b>https://frigate.example.com</b> (a bare hostname tries ' +
+          'https/443 first, then http://host:5000). HTTPS with a self-signed certificate will not ' +
+          'work from the TV. The path must be the Frigate root — do not append /api.</div>' +
       '</div></div>'
     );
 
     var status = appEl.querySelector('#f-status');
     appEl.querySelector('#f-connect').addEventListener('click', function () {
-      var server = FW.normalizeServer(appEl.querySelector('#f-server').value);
+      var rawServer = appEl.querySelector('#f-server').value.trim();
       var user = appEl.querySelector('#f-user').value.trim();
       var pass = appEl.querySelector('#f-pass').value;
       var apiKey = appEl.querySelector('#f-apikey').value.trim();
-      if (!server) { status.className = 'login-status error'; status.textContent = 'Enter the Frigate server URL.'; return; }
+      if (!rawServer) { status.className = 'login-status error'; status.textContent = 'Enter the Frigate server URL.'; return; }
       if (!apiKey && (!user || !pass)) { status.className = 'login-status error'; status.textContent = 'Enter username/password or an API key.'; return; }
       status.className = 'login-status';
       status.textContent = 'Connecting…';
-      connectWithCandidates(candidateServers(server), user, pass, apiKey)
+      connectWithCandidates(candidateServers(rawServer), user, pass, apiKey)
         .then(function (client) {
           state.client = client;
           FW.storage.saveSession(client.session);
