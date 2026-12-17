@@ -139,6 +139,10 @@ FW.FrigateClient = (function () {
             if (sc) cookies = [sc];
           }
         } catch (e) { /* forbidden header */ }
+        // Proxy-assisted capture: HAProxy can copy Set-Cookie into a readable
+        // custom header (see README) since Set-Cookie is forbidden in WebKit.
+        var xtoken = res.headers.get('x-frigate-token');
+        if (xtoken) cookies.push(xtoken);
         var token = null;
         for (var i = 0; i < cookies.length; i++) {
           var m = /frigate_token=([^;]+)/.exec(cookies[i]);

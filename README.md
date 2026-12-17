@@ -53,6 +53,26 @@ Attach the `.ipk` and the `.manifest.json` to a GitHub release; the
 [GitHub Actions workflow](.github/workflows/release.yml) does all of this
 automatically on every published release.
 
+## Authentication notes (webOS packaged apps)
+
+Frigate login (`POST /api/login`) returns the JWT only in an HttpOnly
+`Set-Cookie: frigate_token=…` header. `Set-Cookie` is a forbidden header in
+WebKit, so packaged webOS apps cannot read it and often cannot persist the
+cookie cross-site — API calls then fail with nginx's HTML 401 page. The app
+therefore uses the JWT as a `Authorization: Bearer` token, captured from
+(1) the JSON body on older Frigate, (2) an `X-Frigate-Token` response header
+if the reverse proxy provides one, or (3) the cookie jar via XHR
+`withCredentials`. It also accepts a pasted Bearer JWT / API key directly.
+
+If you run HAProxy in front of Frigate (which should proxy to the
+authenticated port **8971**), expose the token in a readable header:
+
+```haproxy
+frontend fe
+  ...
+  http-response set-header X-Frigate-Token %[res.hdr(Set-Cookie)] if { path_beg /api/login }
+```
+
 ## Install on the TV
 
 1. Root the TV and install the Homebrew Channel (see
