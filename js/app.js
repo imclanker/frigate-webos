@@ -356,19 +356,39 @@ FW.app = (function () {
   }
 
   function startLiveTile(cam, tile) {
+    // Grid tiles poll latest.jpg snapshots instead of holding a persistent MJPEG
+    // stream per tile: browsers cap ~6 concurrent connections per host, so 9
+    // streams would starve the 7th+ tile ("connecting…" forever) and leak queued
+    // requests. Full-screen single view still uses a live MJPEG stream.
     var canvas = tile.querySelector('canvas');
     var status = tile.querySelector('[data-status="' + cam + '"]');
-    var token = state.client.session.apiKey || state.client.session.accessToken;
-    var player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
-    player.onStatus = function (kind, msg) {
-      if (!tile.isConnected) return;
-      if (kind === 'live') status.textContent = 'live';
-      else status.textContent = 'error: ' + msg;
-      status.classList.toggle('err', kind === 'error');
-    };
-    livePlayers[cam] = player;
-    player.start();
-    startSnapFallback(cam, tile, canvas, player);
+    var stopped = false;
+    function tick() {
+      if (stopped || !tile.isConnected) return;
+      state.client.fetchBlobUrl('/api/' + encodeURIComponent(cam) + '/latest.jpg?height=360').then(function (url) {
+        if (stopped || !tile.isConnected) { URL.revokeObjectURL(url); return; }
+        var img = new Image();
+        img.onload = function () {
+          var ctx = canvas.getContext('2d');
+          if (canvas.width !== img.width) canvas.width = img.width;
+          if (canvas.height !== img.height) canvas.height = img.height;
+          ctx.drawImage(img, 0, 0);
+          URL.revokeObjectURL(url);
+          status.textContent = 'live';
+          status.classList.remove('err');
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); };
+        img.src = url;
+      }).catch(function () {
+        if (!stopped && tile.isConnected) {
+          status.textContent = 'error';
+          status.classList.add('err');
+        }
+      });
+    }
+    tick();
+    var timer = setInterval(tick, 2000);
+    livePlayers[cam] = { stop: function () { stopped = true; clearInterval(timer); }, _snapTimer: timer };
   }
 
   // snapshot fallback refresh in case MJPEG stalls
