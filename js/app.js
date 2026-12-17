@@ -292,6 +292,7 @@ FW.app = (function () {
 
   var livePlayers = {};
   var liveCols = 2;
+  var livePage = 0;
 
   function viewLive() {
     loadCameras().then(function () {
@@ -306,7 +307,10 @@ FW.app = (function () {
 
   function renderLiveGrid() {
     var maxTiles = liveCols * liveCols;
-    var tiles = state.cameras.slice(0, maxTiles).map(function (cam) {
+    var pageCount = Math.max(1, Math.ceil(state.cameras.length / maxTiles));
+    if (livePage > pageCount - 1) livePage = pageCount - 1;
+    if (livePage < 0) livePage = 0;
+    var tiles = state.cameras.slice(livePage * maxTiles, (livePage + 1) * maxTiles).map(function (cam) {
       return '<div class="cam-tile focusable" data-cam="' + esc(cam) + '">' +
         '<canvas width="640" height="360"></canvas>' +
         '<div class="cam-name">' + esc(cam) + '</div>' +
@@ -323,19 +327,24 @@ FW.app = (function () {
           '<button class="btn focusable" id="cols-1">1×1</button>' +
           '<button class="btn focusable" id="cols-2">2×2</button>' +
           '<button class="btn focusable" id="cols-3">3×3</button>' +
-          '<button class="btn focusable" id="cols-4">4×4</button>' +
           '<button class="btn focusable" id="refresh-cams">Refresh</button>' +
+          '<span class="label">Page:</span>' +
+          '<button class="btn focusable" id="page-prev">◀ Prev</button>' +
+          '<span class="label" id="page-ind"></span>' +
+          '<button class="btn focusable" id="page-next">Next ▶</button>' +
         '</div>' +
         '<div class="live-grid cols-' + liveCols + '" id="live-grid">' + tiles + '</div>' +
       '</div>'
     );
     bindNav();
 
-    appEl.querySelector('#cols-1').addEventListener('click', function () { liveCols = 1; renderLiveGrid(); });
-    appEl.querySelector('#cols-2').addEventListener('click', function () { liveCols = 2; renderLiveGrid(); });
-    appEl.querySelector('#cols-3').addEventListener('click', function () { liveCols = 3; renderLiveGrid(); });
-    appEl.querySelector('#cols-4').addEventListener('click', function () { liveCols = 4; renderLiveGrid(); });
+    appEl.querySelector('#cols-1').addEventListener('click', function () { liveCols = 1; livePage = 0; renderLiveGrid(); });
+    appEl.querySelector('#cols-2').addEventListener('click', function () { liveCols = 2; livePage = 0; renderLiveGrid(); });
+    appEl.querySelector('#cols-3').addEventListener('click', function () { liveCols = 3; livePage = 0; renderLiveGrid(); });
     appEl.querySelector('#refresh-cams').addEventListener('click', function () { viewLive(); });
+    appEl.querySelector('#page-prev').addEventListener('click', function () { livePage--; renderLiveGrid(); });
+    appEl.querySelector('#page-next').addEventListener('click', function () { livePage++; renderLiveGrid(); });
+    appEl.querySelector('#page-ind').textContent = (livePage + 1) + ' / ' + pageCount;
 
     Array.prototype.forEach.call(appEl.querySelectorAll('.cam-tile'), function (tile) {
       var cam = tile.getAttribute('data-cam');
