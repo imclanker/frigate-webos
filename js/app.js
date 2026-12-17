@@ -304,13 +304,9 @@ FW.app = (function () {
     });
   }
 
-  function liveMode() {
-    // MJPEG is the reliable default on TVs; WebRTC is available via the toggle.
-    return localStorage.getItem('fw_liveMode') || 'mjpeg';
-  }
-
   function renderLiveGrid() {
-    var tiles = state.cameras.map(function (cam) {
+    var maxTiles = liveCols * liveCols;
+    var tiles = state.cameras.slice(0, maxTiles).map(function (cam) {
       return '<div class="cam-tile focusable" data-cam="' + esc(cam) + '">' +
         '<canvas width="640" height="360"></canvas>' +
         '<div class="cam-name">' + esc(cam) + '</div>' +
@@ -326,10 +322,9 @@ FW.app = (function () {
           '<span class="label">Layout:</span>' +
           '<button class="btn focusable" id="cols-1">1×1</button>' +
           '<button class="btn focusable" id="cols-2">2×2</button>' +
+          '<button class="btn focusable" id="cols-3">3×3</button>' +
+          '<button class="btn focusable" id="cols-4">4×4</button>' +
           '<button class="btn focusable" id="refresh-cams">Refresh</button>' +
-          '<span class="label">Live mode:</span>' +
-          '<button class="btn focusable' + (liveMode() === 'webrtc' ? ' primary' : '') + '" id="mode-webrtc">WebRTC</button>' +
-          '<button class="btn focusable' + (liveMode() === 'mjpeg' ? ' primary' : '') + '" id="mode-mjpeg">MJPEG</button>' +
         '</div>' +
         '<div class="live-grid cols-' + liveCols + '" id="live-grid">' + tiles + '</div>' +
       '</div>'
@@ -338,9 +333,9 @@ FW.app = (function () {
 
     appEl.querySelector('#cols-1').addEventListener('click', function () { liveCols = 1; renderLiveGrid(); });
     appEl.querySelector('#cols-2').addEventListener('click', function () { liveCols = 2; renderLiveGrid(); });
+    appEl.querySelector('#cols-3').addEventListener('click', function () { liveCols = 3; renderLiveGrid(); });
+    appEl.querySelector('#cols-4').addEventListener('click', function () { liveCols = 4; renderLiveGrid(); });
     appEl.querySelector('#refresh-cams').addEventListener('click', function () { viewLive(); });
-    appEl.querySelector('#mode-webrtc').addEventListener('click', function () { localStorage.setItem('fw_liveMode', 'webrtc'); renderLiveGrid(); });
-    appEl.querySelector('#mode-mjpeg').addEventListener('click', function () { localStorage.setItem('fw_liveMode', 'mjpeg'); renderLiveGrid(); });
 
     Array.prototype.forEach.call(appEl.querySelectorAll('.cam-tile'), function (tile) {
       var cam = tile.getAttribute('data-cam');
@@ -355,47 +350,13 @@ FW.app = (function () {
     var canvas = tile.querySelector('canvas');
     var status = tile.querySelector('[data-status="' + cam + '"]');
     var token = state.client.session.apiKey || state.client.session.accessToken;
-    var useWebrtc = liveMode() === 'webrtc' && FW.WebrtcPlayer.supported();
-    var video = null;
-    var player;
-
-    function statusHandler(kind, msg) {
+    var player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
+    player.onStatus = function (kind, msg) {
       if (!tile.isConnected) return;
       if (kind === 'live') status.textContent = 'live';
       else status.textContent = 'error: ' + msg;
       status.classList.toggle('err', kind === 'error');
-    }
-
-    if (useWebrtc) {
-      video = document.createElement('video');
-      video.muted = true;
-      video.setAttribute('playsinline', '');
-      video.autoplay = true;
-      video.className = 'cam-video';
-      tile.insertBefore(video, canvas);
-      canvas.style.display = 'none';
-      player = new FW.WebrtcPlayer(video, state.client, cam);
-      player.onStatus = statusHandler;
-      player._video = video;
-      livePlayers[cam] = player;
-      state.client.streamForCamera(cam).then(function (name) {
-        player.streamName = name;
-        return player.start();
-      }).catch(function () {
-        // fall back to MJPEG if WebRTC fails on this TV/server
-        if (video && video.parentNode) video.parentNode.removeChild(video);
-        canvas.style.display = '';
-        var mp = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
-        mp.onStatus = statusHandler;
-        livePlayers[cam] = mp;
-        mp.start();
-        startSnapFallback(cam, tile, canvas, mp);
-      });
-      return;
-    }
-
-    player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
-    player.onStatus = statusHandler;
+    };
     livePlayers[cam] = player;
     player.start();
     startSnapFallback(cam, tile, canvas, player);
@@ -431,21 +392,18 @@ FW.app = (function () {
   }
 
   function viewLiveSingle(cam) {
-    var useWebrtc = liveMode() === 'webrtc' && FW.WebrtcPlayer.supported();
     render(
       '<div class="player-wrap">' +
         '<div class="player-stage">' +
-          '<video id="single-video" class="single-video"' + (useWebrtc ? '' : ' style="display:none"') + ' muted playsinline autoplay></video>' +
-          '<canvas class="focusable" id="single-canvas" width="1280" height="720" tabindex="0"' + (useWebrtc ? ' style="display:none"' : '') + '></canvas>' +
+          '<canvas class="focusable" id="single-canvas" width="1280" height="720" tabindex="0"></canvas>' +
           '<div class="player-overlay">' +
-            '<div class="player-title">' + esc(cam) + ' — live (' + (useWebrtc ? 'WebRTC' : 'MJPEG') + ') <span class="cam-status" id="single-status">connecting…</span></div>' +
+            '<div class="player-title">' + esc(cam) + ' — live <span class="cam-status" id="single-status">connecting…</span></div>' +
             '<div><button class="btn focusable" id="back-live">Back to grid</button></div>' +
           '</div>' +
         '</div>' +
       '</div>'
     );
     var canvas = appEl.querySelector('#single-canvas');
-    var video = appEl.querySelector('#single-video');
     var status = appEl.querySelector('#single-status');
     var token = state.client.session.apiKey || state.client.session.accessToken;
     function statusHandler(kind, msg) {
@@ -457,27 +415,10 @@ FW.app = (function () {
         toast('Live error: ' + msg);
       }
     }
-    var player;
-    if (useWebrtc) {
-      player = new FW.WebrtcPlayer(video, state.client, cam);
-      player.onStatus = statusHandler;
-      state.client.streamForCamera(cam).then(function (name) {
-        player.streamName = name;
-        return player.start();
-      }).catch(function () {
-        video.style.display = 'none';
-        canvas.style.display = '';
-        player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
-        player.onStatus = statusHandler;
-        player.start();
-        startSnapFallback(cam, canvas.parentNode, canvas, player);
-      });
-    } else {
-      player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
-      player.onStatus = statusHandler;
-      player.start();
-      startSnapFallback(cam, canvas.parentNode, canvas, player);
-    }
+    var player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
+    player.onStatus = statusHandler;
+    player.start();
+    startSnapFallback(cam, canvas.parentNode, canvas, player);
     appEl.querySelector('#back-live').addEventListener('click', function () { location.hash = '#/live'; });
     setCleanup(function () { player.stop(); });
   }
