@@ -32,7 +32,7 @@ FW.FrigateClient = (function () {
           headers: {
             get: function (n) { try { return xhr.getResponseHeader(n); } catch (e) { return null; } }
           },
-          text: function () { return Promise.resolve(xhr.responseText); },
+          text: function () { try { return Promise.resolve(xhr.responseText); } catch (e) { return Promise.resolve(''); } },
           blob: function () { return Promise.resolve(xhr.response); }
         });
       };

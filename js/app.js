@@ -379,9 +379,10 @@ FW.app = (function () {
         };
         img.onerror = function () { URL.revokeObjectURL(url); };
         img.src = url;
-      }).catch(function () {
+      }).catch(function (err) {
         if (!stopped && tile.isConnected) {
-          status.textContent = 'error';
+          var msg = err && err.message ? err.message : String(err);
+          status.textContent = 'error: ' + msg.slice(0, 60);
           status.classList.add('err');
         }
       });
