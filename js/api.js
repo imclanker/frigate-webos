@@ -284,8 +284,11 @@ FW.FrigateClient = (function () {
     return this.server + '/api/vod/' + encodeURIComponent(camera) + '/start/' + startTs + '/end/' + endTs + '/master.m3u8';
   };
 
+  // Current Frigate (0.14+) serves MJPEG at /api/mjpeg/<camera> (the old
+  // /api/<camera>/mjpeg route was removed in favor of go2rtc). fps/height keep
+  // the server load reasonable for continuous TV viewing.
   FrigateClient.prototype.mjpegUrl = function (camera) {
-    return this.server + '/api/' + encodeURIComponent(camera) + '/mjpeg';
+    return this.server + '/api/mjpeg/' + encodeURIComponent(camera) + '?fps=10&height=720';
   };
   FrigateClient.prototype.latestSnapshotUrl = function (camera) {
     return this.server + '/api/' + encodeURIComponent(camera) + '/latest.jpg';
