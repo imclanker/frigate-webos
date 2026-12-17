@@ -10,6 +10,38 @@ FW.FrigateClient = (function () {
     return url.replace(/\/+$/, '');
   }
 
+  // XHR-based transport: on webOS WebKit, cookies are stored and sent reliably
+  // via XHR with withCredentials=true, while http()'s `credentials` option is
+  // unreliable in packaged apps. Bearer tokens go in the Authorization header.
+  function http(url, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open(opts.method || 'GET', url, true);
+      xhr.withCredentials = true;
+      if (opts.responseType) xhr.responseType = opts.responseType;
+      xhr.timeout = 30000;
+      var headers = opts.headers || {};
+      Object.keys(headers).forEach(function (k) { xhr.setRequestHeader(k, headers[k]); });
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4) return;
+        resolve({
+          status: xhr.status,
+          ok: xhr.status >= 200 && xhr.status < 300,
+          statusText: xhr.statusText,
+          headers: {
+            get: function (n) { try { return xhr.getResponseHeader(n); } catch (e) { return null; } }
+          },
+          text: function () { return Promise.resolve(xhr.responseText); },
+          blob: function () { return Promise.resolve(xhr.response); }
+        });
+      };
+      xhr.onerror = function () { reject(new TypeError('Network error — could not reach ' + url)); };
+      xhr.ontimeout = function () { reject(new TypeError('Request timed out: ' + url)); };
+      xhr.send(opts.body || null);
+    });
+  }
+
   function FrigateClient(session) {
     this.session = session || {};
     this.server = normalizeServer(this.session.server);
@@ -36,10 +68,10 @@ FW.FrigateClient = (function () {
     if (self._refreshing) return self._refreshing;
     // Per Frigate docs, visiting GET /api/auth refreshes the JWT cookie
     // automatically; legacy fallback is POST /api/refresh with the refresh token.
-    self._refreshing = fetch(self.server + '/api/auth', { credentials: 'include' }).then(function (res) {
+    self._refreshing = http(self.server + '/api/auth', { credentials: 'include' }).then(function (res) {
       if (res.ok) return res;
       if (self.session.refreshToken) {
-        return fetch(self.server + '/api/refresh', {
+        return http(self.server + '/api/refresh', {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
@@ -87,7 +119,7 @@ FW.FrigateClient = (function () {
     // forbidden header in WebKit, so packaged webOS apps often cannot read it
     // and have limited cookie support — a Bearer token is the reliable path.
     function attempt(path) {
-      return fetch(self.server + path, {
+      return http(self.server + path, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -134,7 +166,7 @@ FW.FrigateClient = (function () {
 
   // 'none' if /api/version answers without credentials, 'required' on 401/403
   FrigateClient.prototype.checkAuth = function () {
-    return fetch(this.server + '/api/version', { credentials: 'include' }).then(function (res) {
+    return http(this.server + '/api/version', { credentials: 'include' }).then(function (res) {
       if (res.ok) return 'none';
       if (res.status === 401 || res.status === 403) return 'required';
       return res.text().then(function (t) {
@@ -151,7 +183,7 @@ FW.FrigateClient = (function () {
       var auth = self._authHeader();
       if (auth) headers['Authorization'] = auth;
       if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-      return fetch(self.server + path, {
+      return http(self.server + path, {
         method: opts.method || 'GET',
         headers: headers,
         credentials: 'include',
@@ -184,7 +216,7 @@ FW.FrigateClient = (function () {
 
   FrigateClient.prototype.fetchBlobUrl = function (path) {
     var self = this;
-    return self.req(path).then(function (res) { return res.blob(); }).then(function (blob) {
+    return self.req(path, { responseType: 'blob' }).then(function (res) { return res.blob(); }).then(function (blob) {
       return URL.createObjectURL(blob);
     });
   };
