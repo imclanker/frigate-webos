@@ -291,7 +291,7 @@ FW.app = (function () {
   // ---------------- live ----------------
 
   var livePlayers = {};
-  var liveCols = 2;
+  var liveCols = 3;
   var livePage = 0;
 
   function viewLive() {
