@@ -284,11 +284,27 @@ FW.FrigateClient = (function () {
     return this.server + '/api/vod/' + encodeURIComponent(camera) + '/start/' + startTs + '/end/' + endTs + '/master.m3u8';
   };
 
-  // Current Frigate (0.14+) serves MJPEG at /api/mjpeg/<camera> (the old
-  // /api/<camera>/mjpeg route was removed in favor of go2rtc). fps/height keep
-  // the server load reasonable for continuous TV viewing.
+  // Current Frigate serves the MJPEG feed at GET /api/<camera_name> (with
+  // ?fps=&height= params) — the /api/mjpeg/<camera> path 404s on 0.14+.
   FrigateClient.prototype.mjpegUrl = function (camera) {
-    return this.server + '/api/mjpeg/' + encodeURIComponent(camera) + '?fps=10&height=720';
+    return this.server + '/api/' + encodeURIComponent(camera) + '?fps=10&height=720';
+  };
+
+  // go2rtc stream names (usually equal to camera names, but user-configurable)
+  FrigateClient.prototype.go2rtcStreams = function () {
+    return this.json('/api/go2rtc/streams').then(function (data) {
+      var list = Array.isArray(data) ? data : (data && data.streams) || [];
+      return list.map(function (s) { return typeof s === 'string' ? s : s.name; }).filter(Boolean);
+    });
+  };
+
+  FrigateClient.prototype.streamForCamera = function (camera) {
+    var self = this;
+    return this.go2rtcStreams().then(function (names) {
+      if (names.indexOf(camera) !== -1) return camera;
+      var prefix = names.filter(function (n) { return n.indexOf(camera) === 0; });
+      return (prefix[0] || camera);
+    }).catch(function () { return camera; });
   };
   FrigateClient.prototype.latestSnapshotUrl = function (camera) {
     return this.server + '/api/' + encodeURIComponent(camera) + '/latest.jpg';

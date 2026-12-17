@@ -377,7 +377,10 @@ FW.app = (function () {
       player.onStatus = statusHandler;
       player._video = video;
       livePlayers[cam] = player;
-      player.start().catch(function (e) {
+      state.client.streamForCamera(cam).then(function (name) {
+        player.streamName = name;
+        return player.start();
+      }).catch(function () {
         // fall back to MJPEG if WebRTC fails on this TV/server
         if (video && video.parentNode) video.parentNode.removeChild(video);
         canvas.style.display = '';
@@ -446,7 +449,10 @@ FW.app = (function () {
     var player;
     if (useWebrtc) {
       player = new FW.WebrtcPlayer(video, state.client, cam);
-      player.start().catch(function () {
+      state.client.streamForCamera(cam).then(function (name) {
+        player.streamName = name;
+        return player.start();
+      }).catch(function () {
         video.style.display = 'none';
         canvas.style.display = '';
         player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
@@ -503,7 +509,7 @@ FW.app = (function () {
   function loadEvents() {
     var list = appEl.querySelector('#ev-list');
     list.innerHTML = '<div class="loading-msg">Loading events…</div>';
-    var params = { limit: state._evLimit || '50', has_clip: 'true' };
+    var params = { limit: state._evLimit || '50', has_clip: '1' };
     if (state._evCam) params.camera = state._evCam;
     if (state._evLabel) params.labels = state._evLabel;
     state.client.events(params).then(function (events) {
