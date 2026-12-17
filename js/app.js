@@ -162,6 +162,49 @@ FW.app = (function () {
 
   // ---------------- login ----------------
 
+  // Build a list of candidate base URLs to try: the entered URL first, then
+  // scheme/port variants (Frigate's API is usually http://<host>:5000; the TV
+  // cannot validate self-signed HTTPS certificates).
+  function candidateServers(url) {
+    var out = [url];
+    var m = /^(https?):\/\/([^\/:]+)(?::(\d+))?/.exec(url);
+    if (m) {
+      var scheme = m[1], host = m[2], port = m[3];
+      if (scheme === 'https') out.push('http://' + host + (port ? ':' + port : ''));
+      if (!port) {
+        out.push('http://' + host + ':5000');
+        if (scheme === 'http') out.push('https://' + host);
+      }
+    }
+    return out.filter(function (v, i) { return out.indexOf(v) === i; });
+  }
+
+  function connectWithCandidates(candidates, user, pass, apiKey) {
+    var chain = Promise.reject(new Error('unreachable'));
+    candidates.forEach(function (srv) {
+      chain = chain.catch(function () {
+        var client = new FW.FrigateClient({ server: srv, user: user, apiKey: apiKey || null });
+        return client.checkAuth().then(function (mode) {
+          if (apiKey) {
+            client.session.accessToken = apiKey;
+            return client.version().then(function () { return client; });
+          }
+          return client.login(user, pass).then(function () {
+            return client.version().then(function () { return client; });
+          }).catch(function (loginErr) {
+            if (mode === 'none') {
+              return client.version().then(function () { return client; });
+            }
+            return client.req('/api/auth').then(function () {
+              return client.version().then(function () { return client; });
+            }).catch(function () { throw loginErr; });
+          });
+        });
+      });
+    });
+    return chain;
+  }
+
   function viewLogin() {
     var s = FW.storage.getSession() || {};
     render(
@@ -185,7 +228,10 @@ FW.app = (function () {
         '<div id="f-status" class="login-status"></div>' +
         '<div class="login-hint">Credentials are stored on this TV only (localStorage) and the session is ' +
           'refreshed automatically, so you stay signed in between launches. Use an API key from ' +
-          'Frigate Settings &gt; API Keys for a long-lived login.</div>' +
+          'Frigate Settings &gt; API Keys for a long-lived login.<br>' +
+          'Server URL: use the Frigate web UI address, usually <b>http://&lt;frigate-ip&gt;:5000</b>. ' +
+          'The app also tries http/https and port 5000 variants automatically. HTTPS with a ' +
+          'self-signed certificate will not work from the TV.</div>' +
       '</div></div>'
     );
 
@@ -199,35 +245,18 @@ FW.app = (function () {
       if (!apiKey && (!user || !pass)) { status.className = 'login-status error'; status.textContent = 'Enter username/password or an API key.'; return; }
       status.className = 'login-status';
       status.textContent = 'Connecting…';
-      var client = new FW.FrigateClient({ server: server, user: user, apiKey: apiKey || null });
-      var p;
-      if (apiKey) {
-        client.session.accessToken = apiKey;
-        p = client.version().then(function () { return client.session; });
-      } else {
-        p = client.login(user, pass).then(function () {
-          return client.version().then(function () { return client.session; });
-        }).catch(function (loginErr) {
-          // Login endpoint missing/failed: maybe the server needs no auth, or uses
-          // cookie-based auth (Frigate 0.16+). Try those before giving up.
-          return client.version().then(function () {
-            return client.session;
-          }).catch(function () {
-            return client.req('/api/auth').then(function () {
-              return client.version().then(function () { return client.session; });
-            }).catch(function () { throw loginErr; });
-          });
+      connectWithCandidates(candidateServers(server), user, pass, apiKey)
+        .then(function (client) {
+          state.client = client;
+          FW.storage.saveSession(client.session);
+          appEl.querySelector('#f-server').value = client.server;
+          status.className = 'login-status ok';
+          status.textContent = 'Connected to ' + client.server;
+          loadCameras().then(function () { location.hash = '#/live'; });
+        }).catch(function (err) {
+          status.className = 'login-status error';
+          status.textContent = 'Connection failed: ' + (err && err.message ? err.message : err);
         });
-      }
-      p.then(function (session) {
-        state.client = new FW.FrigateClient(session);
-        status.className = 'login-status ok';
-        status.textContent = 'Connected.';
-        loadCameras().then(function () { location.hash = '#/live'; });
-      }).catch(function (err) {
-        status.className = 'login-status error';
-        status.textContent = 'Connection failed: ' + (err && err.message ? err.message : err);
-      });
     });
   }
 
