@@ -305,3 +305,6 @@ select option { background: var(--bg-panel); color: var(--text); }
 }
 
 .empty-msg { color: var(--text-dim); font-size: 19px; padding: 40px 10px; }
+
+.player-title .cam-status { font-size: 16px; margin-left: 12px; color: var(--ok); }
+.cam-status.err { color: var(--danger); }

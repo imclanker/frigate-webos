@@ -438,7 +438,7 @@ FW.app = (function () {
           '<video id="single-video" class="single-video"' + (useWebrtc ? '' : ' style="display:none"') + ' muted playsinline autoplay></video>' +
           '<canvas class="focusable" id="single-canvas" width="1280" height="720" tabindex="0"' + (useWebrtc ? ' style="display:none"' : '') + '></canvas>' +
           '<div class="player-overlay">' +
-            '<div class="player-title">' + esc(cam) + ' — live (' + (useWebrtc ? 'WebRTC' : 'MJPEG') + ')</div>' +
+            '<div class="player-title">' + esc(cam) + ' — live (' + (useWebrtc ? 'WebRTC' : 'MJPEG') + ') <span class="cam-status" id="single-status">connecting…</span></div>' +
             '<div><button class="btn focusable" id="back-live">Back to grid</button></div>' +
           '</div>' +
         '</div>' +
@@ -446,22 +446,37 @@ FW.app = (function () {
     );
     var canvas = appEl.querySelector('#single-canvas');
     var video = appEl.querySelector('#single-video');
+    var status = appEl.querySelector('#single-status');
     var token = state.client.session.apiKey || state.client.session.accessToken;
+    function statusHandler(kind, msg) {
+      if (!status.isConnected) return;
+      if (kind === 'live') status.textContent = 'live';
+      else {
+        status.textContent = 'error: ' + msg;
+        status.classList.add('err');
+        toast('Live error: ' + msg);
+      }
+    }
     var player;
     if (useWebrtc) {
       player = new FW.WebrtcPlayer(video, state.client, cam);
+      player.onStatus = statusHandler;
       state.client.streamForCamera(cam).then(function (name) {
         player.streamName = name;
         return player.start();
       }).catch(function () {
         video.style.display = 'none';
         canvas.style.display = '';
-        player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
+        player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
+        player.onStatus = statusHandler;
         player.start();
+        startSnapFallback(cam, canvas.parentNode, canvas, player);
       });
     } else {
-      player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam, 5), token);
+      player = new FW.MjpegPlayer(canvas, state.client.mjpegUrl(cam), token);
+      player.onStatus = statusHandler;
       player.start();
+      startSnapFallback(cam, canvas.parentNode, canvas, player);
     }
     appEl.querySelector('#back-live').addEventListener('click', function () { location.hash = '#/live'; });
     setCleanup(function () { player.stop(); });
